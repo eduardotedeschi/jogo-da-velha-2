@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jogo da Velha 2 online</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Jogo da Velha 2</h1>
+
+  <!-- Tela inicial -->
+  <section id="lobby">
+    <p id="notice" class="notice" hidden></p>
+    <button id="btn-create" class="primary">Criar sala</button>
+    <div class="or">ou entre em uma sala</div>
+    <div class="join">
+      <input id="code" maxlength="5" placeholder="Código" autocomplete="off" autocapitalize="characters" aria-label="Código da sala">
+      <button id="btn-join">Entrar</button>
+    </div>
+  </section>
+
+  <!-- Tela da partida -->
+  <section id="game" hidden>
+    <div class="topbar">
+      <span>Sala <strong id="room-code"></strong></span>
+      <button id="btn-leave" class="ghost">Sair</button>
+    </div>
+    <div id="invite" hidden>
+      <p>Envie o link ou o código para o outro jogador:</p>
+      <button id="btn-copy" class="primary">Copiar link da sala</button>
+    </div>
+    <div id="score" aria-live="polite"></div>
+    <div id="status" aria-live="polite"></div>
+    <p id="banner" class="notice" hidden></p>
+    <div class="board-wrap">
+      <div id="board"></div>
+      <div id="result" hidden>
+        <strong id="result-text"></strong>
+        <button id="btn-rematch" class="primary">Nova partida</button>
+      </div>
+    </div>
+  </section>
+
+  <details class="rules">
+    <summary>Como jogar</summary>
+    <ul>
+      <li>O tabuleiro tem 9 tabuleiros pequenos. Em cada turno você marca uma casa de um tabuleiro pequeno.</li>
+      <li>A casa que você marcar define em qual tabuleiro o adversário deve jogar em seguida.</li>
+      <li>Se esse tabuleiro já foi ganho ou está cheio, o adversário joga em qualquer tabuleiro aberto.</li>
+      <li>Fazer 3 em linha em um tabuleiro pequeno o conquista. Vence quem conquistar 3 tabuleiros em linha, coluna ou diagonal.</li>
+      <li>Se não restar nenhum tabuleiro aberto e ninguém venceu, é empate.</li>
+      <li>O primeiro lance de cada partida é livre. Fonte das regras: <a href="https://en.wikipedia.org/wiki/Ultimate_tic-tac-toe" target="_blank" rel="noopener">Wikipedia</a>.</li>
+    </ul>
+  </details>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

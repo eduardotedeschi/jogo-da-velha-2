@@ -1,0 +1,17 @@
+{
+  "name": "jogo-da-velha-2",
+  "version": "1.0.0",
+  "description": "Jogo da Velha 2 (Ultimate Tic-Tac-Toe) online para dois jogadores",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}
