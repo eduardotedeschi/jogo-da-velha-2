@@ -44,12 +44,20 @@
       <input id="code" maxlength="5" placeholder="Código" autocomplete="off" autocapitalize="characters" aria-label="Código da sala">
       <button id="btn-join">Entrar</button>
     </div>
+    <div class="offline-box">
+      <div class="or">ou jogue localmente</div>
+      <div class="offline-actions">
+        <button id="btn-local">Local (2 jogadores)</button>
+        <button id="btn-bot-random">Vs Bot (Aleatório)</button>
+        <button id="btn-bot-smart">Vs Bot (Inteligente)</button>
+      </div>
+    </div>
   </section>
 
   <!-- Tela da partida -->
   <section id="game" hidden>
     <div class="topbar">
-      <span>Sala <strong id="room-code"></strong></span>
+      <span id="room-label">Sala <strong id="room-code"></strong></span>
       <button id="btn-leave" class="ghost">Sair</button>
     </div>
     <div id="invite" hidden>
@@ -73,6 +81,7 @@
           <button id="btn-rematch" class="primary">Nova partida</button>
           <button id="btn-share" class="ghost">Copiar resumo</button>
           <button id="btn-peek" class="ghost">Ver tabuleiro</button>
+          <button id="btn-result-menu" class="ghost">Menu</button>
         </div>
       </div>
     </div>
@@ -97,6 +106,8 @@
 <canvas id="confetti" class="confetti-canvas" aria-hidden="true"></canvas>
 <footer class="credit">Developed by duozis for nê</footer>
 <script src="qrcode.js"></script>
+<script src="game.js"></script>
+<script src="bot.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

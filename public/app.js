@@ -20,6 +20,8 @@ const LINES = [
 ];
 
 let view = null, session = null, autoJoin = null, pollTimer = null, lobbyActionPending = false;
+let offline = null;
+let botTimer = null;
 let pieceSet = 'classic';
 let muted = false;
 let peekBoard = false;
@@ -177,10 +179,14 @@ const inviteLink = () => `${location.origin}${location.pathname}?sala=${view.cod
 // ---------- título da aba ----------
 function updateTitle() {
   if (!view) { document.title = BASE_TITLE; return; }
-  if (view.phase === 'playing' && view.game.turn === view.you && view.opponentConnected) {
+  if (!offline && view.phase === 'playing' && view.game.turn === view.you && view.opponentConnected) {
     document.title = '(Sua vez!) Jogo da Velha 2';
   } else if (view.phase === 'won') {
-    document.title = view.game.winner === view.you ? 'Você venceu! – Jogo da Velha 2' : 'Fim de jogo – Jogo da Velha 2';
+    if (offline && offline.mode === 'local') {
+      document.title = `Jogador ${view.game.winner === 'X' ? '1' : '2'} venceu! – Jogo da Velha 2`;
+    } else {
+      document.title = view.game.winner === view.you ? 'Você venceu! – Jogo da Velha 2' : 'Fim de jogo – Jogo da Velha 2';
+    }
   } else if (view.phase === 'draw') {
     document.title = 'Empate! – Jogo da Velha 2';
   } else {
@@ -251,8 +257,92 @@ function clearVictorySequence() {
   resultDelayActive = false;
 }
 
+function clearBotTimer() {
+  clearTimeout(botTimer);
+  botTimer = null;
+}
+
+function syncOfflineView() {
+  if (!offline) return;
+  const g = offline.game;
+  view = {
+    type: 'state',
+    code: '',
+    phase: g.status,
+    you: offline.mode === 'local' ? g.turn : 'X',
+    opponentConnected: true,
+    scores: { ...offline.scores },
+    rematch: { you: false, opponent: false },
+    game: g,
+  };
+  render();
+}
+
+function startOffline(mode) {
+  clearTimeout(pollTimer); pollTimer = null;
+  saveSession(null);
+  clearBotTimer();
+  clearStampAnimations();
+  clearVictorySequence();
+  prevCells = null; prevBoardWinners = null; prevPhase = null;
+  peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = '';
+  offline = {
+    mode,
+    game: window.JV2Game.createGame('X'),
+    scores: { X: 0, O: 0, D: 0 },
+    starter: 'X',
+  };
+  history.replaceState(null, '', location.pathname);
+  syncOfflineView();
+}
+
+function scheduleBotMove(delayMs = 380) {
+  clearBotTimer();
+  if (!offline || offline.mode === 'local') return;
+  if (offline.game.status !== 'playing' || offline.game.turn !== 'O') return;
+  botTimer = setTimeout(() => {
+    botTimer = null;
+    if (!offline || offline.game.status !== 'playing' || offline.game.turn !== 'O') return;
+    const move = offline.mode === 'bot-smart'
+      ? window.JV2Bot.chooseSmartMove(offline.game, { maxTimeMs: 150, maxDepth: 6 })
+      : window.JV2Bot.chooseRandomMove(offline.game);
+    if (!move) return;
+    playOfflineMove(move.b, move.c);
+  }, delayMs);
+}
+
+function playOfflineMove(b, c) {
+  if (!offline) return;
+  const g = offline.game;
+  const prevClosed = g.boardWinners[b];
+  const res = window.JV2Game.applyMove(g, g.turn, b, c);
+  if (!res.ok) return;
+  if (g.status === 'won') offline.scores[g.winner]++;
+  else if (g.status === 'draw') offline.scores.D++;
+  syncOfflineView();
+  if (offline && offline.mode !== 'local' && g.status === 'playing' && g.turn === 'O') {
+    const justCaptured = prevClosed === null && g.boardWinners[b] !== null;
+    scheduleBotMove(justCaptured ? 600 : 380);
+  }
+}
+
+function offlineRematch() {
+  if (!offline) return;
+  clearBotTimer();
+  clearStampAnimations();
+  clearVictorySequence();
+  offline.starter = offline.starter === 'X' ? 'O' : 'X';
+  offline.game = window.JV2Game.createGame(offline.starter);
+  syncOfflineView();
+  if (offline.mode !== 'local' && offline.starter === 'O') {
+    scheduleBotMove(420);
+  }
+}
+
 function handle(m) {
   if (m.type === 'joined') {
+    offline = null;
+    clearBotTimer();
     prevCells = null;
     prevBoardWinners = null;
     prevPhase = null;
@@ -276,8 +366,11 @@ function handle(m) {
 }
 
 function toLobby(message) {
-  saveSession(null); view = null; prevCells = null; prevBoardWinners = null; prevPhase = null;
+  clearTimeout(pollTimer); pollTimer = null;
+  saveSession(null); view = null; offline = null;
+  prevCells = null; prevBoardWinners = null; prevPhase = null;
   peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = '';
+  clearBotTimer();
   clearPreview();
   clearStampAnimations();
   clearVictorySequence();
@@ -391,7 +484,9 @@ board.addEventListener('click', (e) => {
   if (cell && !cell.disabled) {
     hoveredCell = null;
     clearPreview();
-    send({ type: 'move', b: +cell.dataset.b, c: +cell.dataset.c });
+    const b = +cell.dataset.b, c = +cell.dataset.c;
+    if (offline) playOfflineMove(b, c);
+    else send({ type: 'move', b, c });
   }
 });
 
@@ -558,8 +653,17 @@ function buildShareSummary() {
   const g = view.game;
   const map = (PIECE_SETS[pieceSet] && PIECE_SETS[pieceSet].share) || PIECE_SETS.classic.share;
   const moves = countCells(g.cells);
-  const outcome = view.phase === 'draw' ? 'Empate!'
-    : g.winner === view.you ? 'Vitória! 🎉' : 'Derrota';
+  let outcome;
+  if (view.phase === 'draw') {
+    outcome = 'Empate!';
+  } else if (offline && offline.mode === 'local') {
+    outcome = `Jogador ${g.winner === 'X' ? '1' : '2'} venceu! 🎉`;
+  } else if (offline) {
+    const botLabel = offline.mode === 'bot-smart' ? 'Bot (Inteligente)' : 'Bot (Aleatório)';
+    outcome = g.winner === 'X' ? `Vitória contra ${botLabel}! 🎉` : `Derrota para ${botLabel}`;
+  } else {
+    outcome = g.winner === view.you ? 'Vitória! 🎉' : 'Derrota';
+  }
   const blocks = [];
   for (let br = 0; br < 3; br++) {
     const blockLines = [];
@@ -604,10 +708,18 @@ function render() {
   }
 
   $('#lobby').hidden = true; $('#game').hidden = false;
-  $('#room-code').textContent = view.code;
-  $('#invite').hidden = view.phase !== 'waiting';
+  if (offline) {
+    $('#room-label').innerHTML = offline.mode === 'local'
+      ? '<strong>Modo Local</strong> (2 jogadores)'
+      : offline.mode === 'bot-smart'
+        ? '<strong>Vs Bot</strong> (Inteligente)'
+        : '<strong>Vs Bot</strong> (Aleatório)';
+  } else {
+    $('#room-label').innerHTML = `Sala <strong id="room-code">${view.code}</strong>`;
+  }
+  $('#invite').hidden = !!offline || view.phase !== 'waiting';
 
-  if (view.phase === 'waiting' && lastQrCode !== view.code) {
+  if (!offline && view.phase === 'waiting' && lastQrCode !== view.code) {
     const qrBox = $('#invite-qr');
     if (typeof window.renderQRCodeSvg === 'function') {
       try {
@@ -621,15 +733,32 @@ function render() {
   }
 
   // Placar e indicação de quem joga
+  const labelX = offline
+    ? (offline.mode === 'local' ? 'Jogador 1' : 'Você')
+    : (you === 'X' ? 'Você' : 'Adversário');
+  const labelO = offline
+    ? (offline.mode === 'local' ? 'Jogador 2' : 'Bot')
+    : (you === 'O' ? 'Você' : 'Adversário');
+
   $('#score').innerHTML =
-    `<div class="X${playing && g.turn === 'X' ? ' turn' : ''}">${you === 'X' ? 'Você' : 'Adversário'} (${piece('X')})<b>${view.scores.X}</b></div>` +
+    `<div class="X${playing && g.turn === 'X' ? ' turn' : ''}">${labelX} (${piece('X')})<b>${view.scores.X}</b></div>` +
     `<div>Empates<b>${view.scores.D}</b></div>` +
-    `<div class="O${playing && g.turn === 'O' ? ' turn' : ''}">${you === 'O' ? 'Você' : 'Adversário'} (${piece('O')})<b>${view.scores.O}</b></div>`;
+    `<div class="O${playing && g.turn === 'O' ? ' turn' : ''}">${labelO} (${piece('O')})<b>${view.scores.O}</b></div>`;
 
   const st = $('#status');
   st.className = playing ? g.turn : '';
-  st.textContent = view.phase === 'waiting' ? 'Aguardando o segundo jogador…'
-    : playing ? (myTurn ? `Sua vez! Você joga com ${piece(you)}.` : `Vez do adversário (${piece(opp)}).`) : 'Fim da partida';
+  if (offline && offline.mode === 'local') {
+    st.textContent = playing
+      ? (g.turn === 'X' ? `Vez de Jogador 1 (${piece('X')}).` : `Vez de Jogador 2 (${piece('O')}).`)
+      : 'Fim da partida';
+  } else if (offline) {
+    st.textContent = playing
+      ? (myTurn ? `Sua vez! Você joga com ${piece('X')}.` : 'Bot está pensando…')
+      : 'Fim da partida';
+  } else {
+    st.textContent = view.phase === 'waiting' ? 'Aguardando o segundo jogador…'
+      : playing ? (myTurn ? `Sua vez! Você joga com ${piece(you)}.` : `Vez do adversário (${piece(opp)}).`) : 'Fim da partida';
+  }
 
   if (view.phase !== 'waiting' && !view.opponentConnected) banner('O adversário desconectou. A partida está pausada até ele voltar.');
   else banner('');
@@ -681,9 +810,9 @@ function render() {
   const justFinished = prevPhase === 'playing' && done;
   if (justFinished) {
     if (view.phase === 'won') {
-      const won = g.winner === you;
+      const celebrate = (offline && offline.mode === 'local') || g.winner === you;
       if (reducedMotion()) {
-        if (won) { sfx.win(); vibrate([35, 35, 35, 35, 90]); }
+        if (celebrate) { sfx.win(); vibrate([35, 35, 35, 35, 90]); }
         else sfx.lose();
       } else {
         clearVictorySequence();
@@ -691,7 +820,7 @@ function render() {
         if (placedMark) sfx.place(placedMark);
         confettiDelayTimer = setTimeout(() => {
           launchConfetti();
-          if (won) { sfx.win(); vibrate([35, 35, 35, 35, 90]); }
+          if (celebrate) { sfx.win(); vibrate([35, 35, 35, 35, 90]); }
           else sfx.lose();
         }, 1150);
         resultRevealTimer = setTimeout(() => {
@@ -703,7 +832,7 @@ function render() {
       sfx.draw();
     }
   } else if (placedMark !== null) {
-    if (document.hidden && placedMark === opp) {
+    if (!offline && document.hidden && placedMark === opp) {
       sfx.bgNotify();
     } else if (capturedCount > 0) {
       sfx.capture();
@@ -722,7 +851,16 @@ function render() {
   else { hoveredCell = null; clearPreview(); }
 
   // Resultado, "Ver tabuleiro", "Copiar resumo" e nova partida
-  const resultText = view.phase === 'draw' ? 'Empate!' : g.winner === you ? 'Você venceu! 🎉' : 'Você perdeu.';
+  let resultText;
+  if (view.phase === 'draw') {
+    resultText = 'Empate!';
+  } else if (offline && offline.mode === 'local') {
+    resultText = g.winner === 'X' ? `Jogador 1 (${piece('X')}) venceu! 🎉` : `Jogador 2 (${piece('O')}) venceu! 🎉`;
+  } else if (offline) {
+    resultText = g.winner === 'X' ? 'Você venceu! 🎉' : 'O Bot venceu.';
+  } else {
+    resultText = g.winner === you ? 'Você venceu! 🎉' : 'Você perdeu.';
+  }
   const showOverlay = done && !peekBoard && !resultDelayActive;
   $('#result').hidden = !showOverlay;
   $('#result-bar').hidden = !(done && peekBoard && !resultDelayActive);
@@ -730,8 +868,13 @@ function render() {
     $('#result-text').textContent = resultText;
     $('#result-bar-text').textContent = resultText;
     const btn = $('#btn-rematch');
-    btn.disabled = view.rematch.you;
-    btn.textContent = view.rematch.you ? 'Aguardando o adversário…' : view.rematch.opponent ? 'Aceitar nova partida' : 'Nova partida';
+    if (offline) {
+      btn.disabled = false;
+      btn.textContent = 'Nova partida';
+    } else {
+      btn.disabled = view.rematch.you;
+      btn.textContent = view.rematch.you ? 'Aguardando o adversário…' : view.rematch.opponent ? 'Aceitar nova partida' : 'Nova partida';
+    }
   }
 
   drawBoardFx();
@@ -741,11 +884,15 @@ function render() {
 // ---------- botões ----------
 $('#btn-create').onclick = () => send({ type: 'create' });
 $('#btn-join').onclick = () => send({ type: 'join', code: $('#code').value.trim() });
+$('#btn-local').onclick = () => startOffline('local');
+$('#btn-bot-random').onclick = () => startOffline('bot-random');
+$('#btn-bot-smart').onclick = () => startOffline('bot-smart');
 $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
-$('#btn-rematch').onclick = () => send({ type: 'rematch' });
+$('#btn-rematch').onclick = () => { if (offline) offlineRematch(); else send({ type: 'rematch' }); };
 $('#btn-peek').onclick = () => { peekBoard = true; render(); };
 $('#btn-show-result').onclick = () => { peekBoard = false; render(); };
-$('#btn-leave').onclick = () => { send({ type: 'leave' }); toLobby(''); };
+$('#btn-leave').onclick = () => { if (!offline) send({ type: 'leave' }); toLobby(''); };
+$('#btn-result-menu').onclick = () => { if (!offline) send({ type: 'leave' }); toLobby(''); };
 $('#btn-copy').onclick = async () => {
   const text = inviteLink();
   try { await navigator.clipboard.writeText(text); banner('Link copiado! Código: ' + view.code, 2500); }
