@@ -31,6 +31,7 @@
           <option value="pets">🐱 / 🐶</option>
         </select>
       </label>
+      <button id="btn-mute" class="ghost icon-btn" type="button" aria-pressed="false" aria-label="Silenciar sons" title="Som ligado">🔊</button>
     </div>
   </header>
 
@@ -52,18 +53,25 @@
       <button id="btn-leave" class="ghost">Sair</button>
     </div>
     <div id="invite" hidden>
-      <p>Envie o link ou o código para o outro jogador:</p>
-      <button id="btn-copy" class="primary">Copiar link da sala</button>
+      <div class="invite-body">
+        <div class="invite-info">
+          <p>Envie o link, o código ou escaneie o QR Code para o outro jogador entrar:</p>
+          <button id="btn-copy" class="primary">Copiar link da sala</button>
+        </div>
+        <div id="invite-qr" class="invite-qr" aria-label="QR Code da sala"></div>
+      </div>
     </div>
     <div id="score" aria-live="polite"></div>
     <div id="status" aria-live="polite"></div>
     <p id="banner" class="notice" hidden></p>
     <div class="board-wrap">
       <div id="board"></div>
+      <svg id="board-fx" class="board-fx" aria-hidden="true"></svg>
       <div id="result" hidden>
         <strong id="result-text"></strong>
         <div class="result-actions">
           <button id="btn-rematch" class="primary">Nova partida</button>
+          <button id="btn-share" class="ghost">Copiar resumo</button>
           <button id="btn-peek" class="ghost">Ver tabuleiro</button>
         </div>
       </div>
@@ -86,7 +94,9 @@
     </ul>
   </details>
 </main>
+<canvas id="confetti" class="confetti-canvas" aria-hidden="true"></canvas>
 <footer class="credit">Developed by duozis for nê</footer>
+<script src="qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
