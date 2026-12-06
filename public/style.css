@@ -82,6 +82,8 @@ input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border
 #lobby { display: grid; gap: 12px; max-width: 360px; }
 .or { color: var(--muted); font-size: .9rem; }
 .join { display: flex; gap: 8px; }
+.offline-box { display: grid; gap: 8px; margin-top: 8px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--line) 25%, transparent); }
+.offline-actions { display: grid; gap: 8px; }
 .notice { background: var(--warn); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
 .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 #invite { background: var(--panel); border-radius: 8px; padding: 12px; margin-bottom: 8px; }
