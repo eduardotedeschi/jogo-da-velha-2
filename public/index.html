@@ -151,6 +151,17 @@
   </details>
 </main>
 <canvas id="confetti" class="confetti-canvas" aria-hidden="true"></canvas>
+<div id="name-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="name-modal-title" hidden>
+  <form id="name-modal-form" class="modal-card">
+    <h2 id="name-modal-title">Escolha um apelido</h2>
+    <p id="name-modal-desc" class="modal-desc">Opcional — você pode jogar sem apelido.</p>
+    <input id="modal-nickname" class="nickname" maxlength="16" placeholder="Seu apelido" autocomplete="nickname" aria-label="Seu apelido">
+    <div class="modal-actions">
+      <button type="submit" class="primary">Entrar com apelido</button>
+      <button id="btn-skip-name" type="button" class="ghost">Jogar sem apelido</button>
+    </div>
+  </form>
+</div>
 <footer class="credit">Developed by duozis for nê</footer>
 <script src="qrcode.js"></script>
 <script src="game.js"></script>

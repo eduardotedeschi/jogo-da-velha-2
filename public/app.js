@@ -1123,9 +1123,70 @@ function render() {
   updateTitle();
 }
 
+let pendingOnlineAction = null;
+
+function openNameModal(actionObj, description) {
+  pendingOnlineAction = actionObj;
+  $('#name-modal-desc').textContent = description;
+  const input = $('#modal-nickname');
+  input.value = getNickname();
+  $('#name-modal').hidden = false;
+  requestAnimationFrame(() => input.focus());
+}
+
+function closeNameModal() {
+  pendingOnlineAction = null;
+  $('#name-modal').hidden = true;
+}
+
+function startOnlineWithNameCheck(actionObj, description) {
+  const name = getNickname();
+  if (name) {
+    send({ ...actionObj, name });
+  } else {
+    openNameModal(actionObj, description);
+  }
+}
+
+$('#name-modal-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!pendingOnlineAction) return;
+  const name = $('#modal-nickname').value.trim().slice(0, 16);
+  $('#nickname').value = name;
+  savePref(NAME_KEY, name);
+  const action = pendingOnlineAction;
+  closeNameModal();
+  send({ ...action, name });
+});
+
+$('#btn-skip-name').onclick = () => {
+  if (!pendingOnlineAction) return;
+  const action = pendingOnlineAction;
+  closeNameModal();
+  send({ ...action, name: '' });
+};
+
+$('#name-modal').addEventListener('click', (e) => {
+  if (e.target === $('#name-modal')) closeNameModal();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#name-modal').hidden) closeNameModal();
+});
+
 // ---------- botões ----------
-$('#btn-create').onclick = () => send({ type: 'create', name: getNickname() });
-$('#btn-join').onclick = () => send({ type: 'join', code: $('#code').value.trim(), name: getNickname() });
+$('#btn-create').onclick = () => startOnlineWithNameCheck(
+  { type: 'create' },
+  'Você está criando uma nova sala. Quer definir um apelido antes de entrar?',
+);
+$('#btn-join').onclick = () => {
+  const code = $('#code').value.trim().toUpperCase();
+  if (!code) { showNotice('Digite o código da sala.'); return; }
+  startOnlineWithNameCheck(
+    { type: 'join', code },
+    `Você está entrando na sala ${code}. Quer definir um apelido antes de jogar?`,
+  );
+};
 $('#btn-local').onclick = () => startOffline('local');
 $('#btn-bot-random').onclick = () => startOffline('bot-random');
 $('#btn-bot-smart').onclick = () => startOffline('bot-smart');
@@ -1198,6 +1259,10 @@ $('#btn-share').onclick = async () => {
 
 if (session) send({ type: 'rejoin', code: session.code, token: session.token });
 else if (autoJoin) {
-  send({ type: 'join', code: autoJoin, name: getNickname() });
+  const code = autoJoin;
   autoJoin = null;
+  startOnlineWithNameCheck(
+    { type: 'join', code },
+    `Você entrou pelo link da sala ${code}. Quer escolher um apelido antes de jogar?`,
+  );
 }
