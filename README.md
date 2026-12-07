@@ -2,6 +2,8 @@
 
 Jogo da Velha 2 (Ultimate Tic-Tac-Toe) para duas pessoas. O servidor valida as jogadas e o navegador atualiza a partida pela API.
 
+ACESSE EM: https://jogo-da-velha-2-two.vercel.app/
+
 ## Executar no computador
 
 É necessário ter Node.js 18 ou superior. Para confirmar que o terminal reconhece Node.js e npm:
