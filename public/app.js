@@ -5,6 +5,7 @@ const STORE = 'jv2-session'; // sessionStorage: sobrevive a F5, mas é por aba
 const THEME_KEY = 'jv2-theme';
 const PIECES_KEY = 'jv2-pieces';
 const MUTE_KEY = 'jv2-muted';
+const NAME_KEY = 'jv2-name';
 const BASE_TITLE = 'Jogo da Velha 2 online';
 
 const THEMES = ['light', 'dark', 'neon', 'paper', 'wood', 'retro', 'contrast'];
@@ -31,6 +32,15 @@ let prevPhase = null;
 let hoveredCell = null;
 let lastQrCode = null;
 let lastFxKey = '';
+let lastReactionId = 0;
+let lastDrawDeclinedId = 0;
+let reactionToastTimer = null;
+let reactionFadeTimer = null;
+let chatOpen = false;
+let lastSeenChatId = 0;
+let lastRenderedChatKey = '';
+let resignConfirmTimer = null;
+let resignConfirming = false;
 let resultDelayActive = false;
 let confettiDelayTimer = null;
 let resultRevealTimer = null;
@@ -84,6 +94,11 @@ if (savedTheme && THEMES.includes(savedTheme)) {
 const savedPieces = loadPref(PIECES_KEY);
 applyPieces(savedPieces && PIECE_SETS[savedPieces] ? savedPieces : 'classic', false);
 applyMute(loadPref(MUTE_KEY) === '1', false);
+
+const savedName = loadPref(NAME_KEY);
+if (savedName) $('#nickname').value = savedName.slice(0, 16);
+const getNickname = () => $('#nickname').value.trim().slice(0, 16);
+$('#nickname').addEventListener('input', () => savePref(NAME_KEY, getNickname()));
 
 $('#theme-select').addEventListener('change', (e) => applyTheme(e.target.value, true));
 $('#pieces-select').addEventListener('change', (e) => applyPieces(e.target.value, true));
@@ -219,6 +234,9 @@ async function send(obj) {
   }
 }
 
+const POLL_ACTIVE_MS = 1200;
+const POLL_HIDDEN_MS = 4000;
+
 function startPolling() {
   if (pollTimer === null && session) pollTimer = setTimeout(pollState, 0);
 }
@@ -236,9 +254,16 @@ async function pollState() {
     if (view) banner('Conexão instável. Tentando atualizar a partida…', 2500);
     else showNotice(error.message);
   } finally {
-    if (session) pollTimer = setTimeout(pollState, 1200);
+    if (session) pollTimer = setTimeout(pollState, document.hidden ? POLL_HIDDEN_MS : POLL_ACTIVE_MS);
   }
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && session && pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(pollState, 0);
+  }
+});
 
 function clearStampAnimations() {
   for (const t of stampTimers.values()) clearTimeout(t);
@@ -262,6 +287,110 @@ function clearBotTimer() {
   botTimer = null;
 }
 
+function resetResignConfirm() {
+  clearTimeout(resignConfirmTimer);
+  resignConfirmTimer = null;
+  resignConfirming = false;
+  const btn = $('#btn-resign');
+  if (btn) {
+    btn.classList.remove('confirming');
+    btn.textContent = 'Desistir';
+  }
+}
+
+function hideReactionToastImmediate() {
+  clearTimeout(reactionToastTimer);
+  clearTimeout(reactionFadeTimer);
+  const el = $('#reaction-toast');
+  if (el) {
+    el.classList.remove('fading-out');
+    el.hidden = true;
+  }
+}
+
+function showReactionToast(text) {
+  clearTimeout(reactionToastTimer);
+  clearTimeout(reactionFadeTimer);
+  const el = $('#reaction-toast');
+  el.classList.remove('fading-out');
+  el.hidden = true;
+  void el.offsetWidth;
+  el.textContent = text;
+  el.hidden = false;
+  reactionToastTimer = setTimeout(() => {
+    if (reducedMotion()) {
+      el.hidden = true;
+      return;
+    }
+    el.classList.add('fading-out');
+    reactionFadeTimer = setTimeout(() => {
+      el.hidden = true;
+      el.classList.remove('fading-out');
+    }, 380);
+  }, 2200);
+}
+
+const isDesktopChat = () => !!(window.matchMedia && window.matchMedia('(min-width: 900px)').matches);
+
+function renderChat() {
+  const showChat = !offline && !!view;
+  $('main').classList.toggle('has-chat', showChat);
+  $('.game-layout').classList.toggle('with-chat', showChat);
+  const panel = $('#chat-panel');
+  const fab = $('#chat-fab');
+  panel.hidden = !showChat;
+  fab.hidden = !showChat;
+  if (!showChat) {
+    $('#chat-badge').hidden = true;
+    panel.classList.remove('open');
+    return;
+  }
+
+  const msgs = Array.isArray(view.chat) ? view.chat : [];
+  const latestId = msgs.length ? msgs[msgs.length - 1].id : 0;
+  if (isDesktopChat() || chatOpen) {
+    lastSeenChatId = Math.max(lastSeenChatId, latestId);
+  }
+  const hasUnread = !isDesktopChat() && !chatOpen && msgs.some((m) => m.id > lastSeenChatId && m.from !== view.you);
+  $('#chat-badge').hidden = !hasUnread;
+  panel.classList.toggle('open', chatOpen);
+  fab.classList.toggle('chat-open', chatOpen);
+
+  const chatKey = `${latestId}:${msgs.length}:${playerLabel('X')}:${playerLabel('O')}`;
+  if (chatKey === lastRenderedChatKey) return;
+  lastRenderedChatKey = chatKey;
+
+  const box = $('#chat-messages');
+  if (msgs.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'chat-empty';
+    empty.textContent = 'Nenhuma mensagem ainda.';
+    box.replaceChildren(empty);
+    return;
+  }
+
+  const nodes = msgs.map((m) => {
+    const item = document.createElement('div');
+    item.className = 'chat-msg' + (m.from === view.you ? ' mine' : '');
+    const sender = document.createElement('span');
+    sender.className = 'chat-sender ' + m.from;
+    sender.textContent = playerLabel(m.from);
+    const body = document.createElement('span');
+    body.textContent = m.text;
+    item.append(sender, body);
+    return item;
+  });
+  box.replaceChildren(...nodes);
+  box.scrollTop = box.scrollHeight;
+  updateChatScrollCue();
+}
+
+function updateChatScrollCue() {
+  const box = $('#chat-messages');
+  if (!box) return;
+  box.classList.toggle('has-more-top', box.scrollTop > 8);
+}
+
 function syncOfflineView() {
   if (!offline) return;
   const g = offline.game;
@@ -272,6 +401,10 @@ function syncOfflineView() {
     you: offline.mode === 'local' ? g.turn : 'X',
     opponentConnected: true,
     scores: { ...offline.scores },
+    streak: { ...offline.streak },
+    names: { X: null, O: null },
+    drawOffer: { by: null, you: false, opponent: false },
+    reaction: null,
     rematch: { you: false, opponent: false },
     game: g,
   };
@@ -284,22 +417,34 @@ function startOffline(mode) {
   clearBotTimer();
   clearStampAnimations();
   clearVictorySequence();
+  resetResignConfirm();
   prevCells = null; prevBoardWinners = null; prevPhase = null;
   peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = '';
+  lastReactionId = 0; lastDrawDeclinedId = 0;
+  chatOpen = false; lastSeenChatId = 0; lastRenderedChatKey = '';
+  hideReactionToastImmediate();
   offline = {
     mode,
     game: window.JV2Game.createGame('X'),
     scores: { X: 0, O: 0, D: 0 },
+    streak: { player: null, count: 0 },
     starter: 'X',
   };
   history.replaceState(null, '', location.pathname);
   syncOfflineView();
 }
 
-function scheduleBotMove(delayMs = 380) {
+function botDelayMs(game, justCaptured = false) {
+  const moves = countCells(game.cells);
+  const base = 450 + moves * 20 + (justCaptured ? 250 : 0);
+  return Math.min(1200, base);
+}
+
+function scheduleBotMove(justCaptured = false) {
   clearBotTimer();
   if (!offline || offline.mode === 'local') return;
   if (offline.game.status !== 'playing' || offline.game.turn !== 'O') return;
+  const delayMs = botDelayMs(offline.game, justCaptured);
   botTimer = setTimeout(() => {
     botTimer = null;
     if (!offline || offline.game.status !== 'playing' || offline.game.turn !== 'O') return;
@@ -317,12 +462,18 @@ function playOfflineMove(b, c) {
   const prevClosed = g.boardWinners[b];
   const res = window.JV2Game.applyMove(g, g.turn, b, c);
   if (!res.ok) return;
-  if (g.status === 'won') offline.scores[g.winner]++;
-  else if (g.status === 'draw') offline.scores.D++;
+  if (g.status === 'won') {
+    offline.scores[g.winner]++;
+    if (offline.streak.player === g.winner) offline.streak.count++;
+    else offline.streak = { player: g.winner, count: 1 };
+  } else if (g.status === 'draw') {
+    offline.scores.D++;
+    offline.streak = { player: null, count: 0 };
+  }
   syncOfflineView();
   if (offline && offline.mode !== 'local' && g.status === 'playing' && g.turn === 'O') {
     const justCaptured = prevClosed === null && g.boardWinners[b] !== null;
-    scheduleBotMove(justCaptured ? 600 : 380);
+    scheduleBotMove(justCaptured);
   }
 }
 
@@ -335,7 +486,7 @@ function offlineRematch() {
   offline.game = window.JV2Game.createGame(offline.starter);
   syncOfflineView();
   if (offline.mode !== 'local' && offline.starter === 'O') {
-    scheduleBotMove(420);
+    scheduleBotMove(false);
   }
 }
 
@@ -349,8 +500,15 @@ function handle(m) {
     peekBoard = false;
     lastQrCode = null;
     lastFxKey = '';
+    lastReactionId = 0;
+    lastDrawDeclinedId = 0;
+    chatOpen = false;
+    lastSeenChatId = 0;
+    lastRenderedChatKey = '';
+    hideReactionToastImmediate();
     clearStampAnimations();
     clearVictorySequence();
+    resetResignConfirm();
     saveSession({ code: m.code, token: m.token });
     history.replaceState(null, '', `?sala=${m.code}`);
     startPolling();
@@ -370,10 +528,15 @@ function toLobby(message) {
   saveSession(null); view = null; offline = null;
   prevCells = null; prevBoardWinners = null; prevPhase = null;
   peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = '';
+  lastReactionId = 0; lastDrawDeclinedId = 0;
+  chatOpen = false; lastSeenChatId = 0; lastRenderedChatKey = '';
+  hideReactionToastImmediate();
+  renderChat();
   clearBotTimer();
   clearPreview();
   clearStampAnimations();
   clearVictorySequence();
+  resetResignConfirm();
   $('#board-fx').innerHTML = '';
   updateTitle();
   history.replaceState(null, '', location.pathname);
@@ -688,6 +851,26 @@ function buildShareSummary() {
 const cloneCells = (cells) => cells.map((row) => row.slice());
 const countCells = (cells) => cells.reduce((n, row) => n + row.filter(Boolean).length, 0);
 
+function playerLabel(symbol) {
+  if (offline) {
+    if (offline.mode === 'local') return symbol === 'X' ? 'Jogador 1' : 'Jogador 2';
+    return symbol === 'X' ? (getNickname() || 'Você') : 'Bot';
+  }
+  const named = view && view.names && view.names[symbol];
+  if (named) return named;
+  return view && symbol === view.you ? 'Você' : 'Adversário';
+}
+
+function makeScoreCard(className, label, scoreValue) {
+  const card = document.createElement('div');
+  if (className) card.className = className;
+  card.appendChild(document.createTextNode(label));
+  const b = document.createElement('b');
+  b.textContent = String(scoreValue);
+  card.appendChild(b);
+  return card;
+}
+
 function render() {
   if (!view) return;
   const g = view.game, you = view.you, opp = you === 'X' ? 'O' : 'X';
@@ -732,24 +915,30 @@ function render() {
     lastQrCode = view.code;
   }
 
-  // Placar e indicação de quem joga
-  const labelX = offline
-    ? (offline.mode === 'local' ? 'Jogador 1' : 'Você')
-    : (you === 'X' ? 'Você' : 'Adversário');
-  const labelO = offline
-    ? (offline.mode === 'local' ? 'Jogador 2' : 'Bot')
-    : (you === 'O' ? 'Você' : 'Adversário');
+  // Placar (sempre com textContent para apelidos seguros) e indicação de quem joga
+  const labelX = playerLabel('X');
+  const labelO = playerLabel('O');
+  const scoreEl = $('#score');
+  scoreEl.replaceChildren(
+    makeScoreCard(`X${playing && g.turn === 'X' ? ' turn' : ''}`, `${labelX} (${piece('X')})`, view.scores.X),
+    makeScoreCard('', 'Empates', view.scores.D),
+    makeScoreCard(`O${playing && g.turn === 'O' ? ' turn' : ''}`, `${labelO} (${piece('O')})`, view.scores.O),
+  );
 
-  $('#score').innerHTML =
-    `<div class="X${playing && g.turn === 'X' ? ' turn' : ''}">${labelX} (${piece('X')})<b>${view.scores.X}</b></div>` +
-    `<div>Empates<b>${view.scores.D}</b></div>` +
-    `<div class="O${playing && g.turn === 'O' ? ' turn' : ''}">${labelO} (${piece('O')})<b>${view.scores.O}</b></div>`;
+  // Sequência de vitórias (streak)
+  const streakEl = $('#streak');
+  if (view.streak && view.streak.player && view.streak.count >= 2) {
+    streakEl.textContent = `🔥 ${playerLabel(view.streak.player)} está com ${view.streak.count} vitórias seguidas`;
+    streakEl.hidden = false;
+  } else {
+    streakEl.hidden = true;
+  }
 
   const st = $('#status');
   st.className = playing ? g.turn : '';
   if (offline && offline.mode === 'local') {
     st.textContent = playing
-      ? (g.turn === 'X' ? `Vez de Jogador 1 (${piece('X')}).` : `Vez de Jogador 2 (${piece('O')}).`)
+      ? `Vez de ${playerLabel(g.turn)} (${piece(g.turn)}).`
       : 'Fim da partida';
   } else if (offline) {
     st.textContent = playing
@@ -757,7 +946,58 @@ function render() {
       : 'Fim da partida';
   } else {
     st.textContent = view.phase === 'waiting' ? 'Aguardando o segundo jogador…'
-      : playing ? (myTurn ? `Sua vez! Você joga com ${piece(you)}.` : `Vez do adversário (${piece(opp)}).`) : 'Fim da partida';
+      : playing ? (myTurn ? `Sua vez! Você joga com ${piece(you)}.` : `Vez de ${playerLabel(opp)} (${piece(opp)}).`) : 'Fim da partida';
+  }
+
+  // Proposta de empate pendente do adversário e alerta de recusa
+  const offerBox = $('#draw-offer');
+  const hasOppOffer = !offline && playing && view.drawOffer && view.drawOffer.opponent;
+  offerBox.hidden = !hasOppOffer;
+  if (hasOppOffer) {
+    $('#draw-offer-text').textContent = `${playerLabel(opp)} propôs empate.`;
+  }
+  if (!offline && view.drawDeclined && view.drawDeclined.id) {
+    if (prevCells === null) {
+      lastDrawDeclinedId = view.drawDeclined.id;
+    } else if (view.drawDeclined.id > lastDrawDeclinedId) {
+      lastDrawDeclinedId = view.drawDeclined.id;
+      if (view.drawDeclined.by !== you) {
+        banner(`${playerLabel(opp)} recusou a proposta de empate.`, 3500);
+      }
+    }
+  }
+
+  // Reações rápidas recebidas pelo polling
+  if (!offline && view.reaction && view.reaction.id) {
+    if (prevCells === null) {
+      // Primeira carga (rejoin): ignora reação antiga
+      lastReactionId = view.reaction.id;
+    } else if (view.reaction.id > lastReactionId) {
+      lastReactionId = view.reaction.id;
+      showReactionToast(`${playerLabel(view.reaction.from)}: ${view.reaction.emoji}`);
+    }
+  }
+
+  if (!offline && prevCells === null && Array.isArray(view.chat) && view.chat.length) {
+    lastSeenChatId = view.chat[view.chat.length - 1].id;
+  }
+  renderChat();
+
+  // Controles de partida online (reações, propor empate, desistir)
+  const controls = $('#match-controls');
+  controls.hidden = !!offline || view.phase === 'waiting';
+  if (!controls.hidden) {
+    const offerBtn = $('#btn-offer-draw');
+    const resignBtn = $('#btn-resign');
+    offerBtn.hidden = !playing;
+    resignBtn.hidden = !playing;
+    if (playing) {
+      const iOffered = !!(view.drawOffer && view.drawOffer.you);
+      offerBtn.disabled = iOffered || !view.opponentConnected;
+      offerBtn.textContent = iOffered ? 'Empate proposto…' : 'Propor empate';
+    } else if (resignConfirming) {
+      resetResignConfirm();
+    }
   }
 
   if (view.phase !== 'waiting' && !view.opponentConnected) banner('O adversário desconectou. A partida está pausada até ele voltar.');
@@ -811,8 +1051,8 @@ function render() {
   if (justFinished) {
     if (view.phase === 'won') {
       const celebrate = (offline && offline.mode === 'local') || g.winner === you;
-      if (reducedMotion()) {
-        if (celebrate) { sfx.win(); vibrate([35, 35, 35, 35, 90]); }
+      if (reducedMotion() || !g.winLine) {
+        if (celebrate) { sfx.win(); vibrate([35, 35, 35, 35, 90]); if (!reducedMotion()) launchConfetti(); }
         else sfx.lose();
       } else {
         clearVictorySequence();
@@ -853,13 +1093,15 @@ function render() {
   // Resultado, "Ver tabuleiro", "Copiar resumo" e nova partida
   let resultText;
   if (view.phase === 'draw') {
-    resultText = 'Empate!';
+    resultText = g.endReason === 'agreed_draw' ? 'Empate por acordo!' : 'Empate!';
   } else if (offline && offline.mode === 'local') {
-    resultText = g.winner === 'X' ? `Jogador 1 (${piece('X')}) venceu! 🎉` : `Jogador 2 (${piece('O')}) venceu! 🎉`;
+    resultText = `${playerLabel(g.winner)} (${piece(g.winner)}) venceu! 🎉`;
   } else if (offline) {
     resultText = g.winner === 'X' ? 'Você venceu! 🎉' : 'O Bot venceu.';
+  } else if (g.endReason === 'resign') {
+    resultText = g.winner === you ? `${playerLabel(opp)} desistiu! 🎉` : 'Você desistiu.';
   } else {
-    resultText = g.winner === you ? 'Você venceu! 🎉' : 'Você perdeu.';
+    resultText = g.winner === you ? 'Você venceu! 🎉' : `${playerLabel(opp)} venceu.`;
   }
   const showOverlay = done && !peekBoard && !resultDelayActive;
   $('#result').hidden = !showOverlay;
@@ -882,8 +1124,8 @@ function render() {
 }
 
 // ---------- botões ----------
-$('#btn-create').onclick = () => send({ type: 'create' });
-$('#btn-join').onclick = () => send({ type: 'join', code: $('#code').value.trim() });
+$('#btn-create').onclick = () => send({ type: 'create', name: getNickname() });
+$('#btn-join').onclick = () => send({ type: 'join', code: $('#code').value.trim(), name: getNickname() });
 $('#btn-local').onclick = () => startOffline('local');
 $('#btn-bot-random').onclick = () => startOffline('bot-random');
 $('#btn-bot-smart').onclick = () => startOffline('bot-smart');
@@ -893,6 +1135,50 @@ $('#btn-peek').onclick = () => { peekBoard = true; render(); };
 $('#btn-show-result').onclick = () => { peekBoard = false; render(); };
 $('#btn-leave').onclick = () => { if (!offline) send({ type: 'leave' }); toLobby(''); };
 $('#btn-result-menu').onclick = () => { if (!offline) send({ type: 'leave' }); toLobby(''); };
+$('#btn-offer-draw').onclick = () => { if (!offline) send({ type: 'offer_draw' }); };
+$('#btn-accept-draw').onclick = () => { if (!offline) send({ type: 'accept_draw' }); };
+$('#btn-decline-draw').onclick = () => { if (!offline) send({ type: 'decline_draw' }); };
+$('#btn-resign').onclick = () => {
+  if (offline) return;
+  if (!resignConfirming) {
+    resignConfirming = true;
+    const btn = $('#btn-resign');
+    btn.classList.add('confirming');
+    btn.textContent = 'Confirmar desistência?';
+    resignConfirmTimer = setTimeout(resetResignConfirm, 3500);
+    return;
+  }
+  resetResignConfirm();
+  send({ type: 'resign' });
+};
+$('#reactions').addEventListener('click', (e) => {
+  const btn = e.target.closest('.react-btn');
+  if (btn && !offline) send({ type: 'react', emoji: btn.dataset.emoji });
+});
+$('#chat-fab').onclick = () => {
+  chatOpen = !chatOpen;
+  renderChat();
+  if (chatOpen) {
+    const box = $('#chat-messages');
+    box.scrollTop = box.scrollHeight;
+    $('#chat-input').focus();
+  }
+};
+$('#btn-chat-close').onclick = () => {
+  chatOpen = false;
+  renderChat();
+};
+$('#chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (offline || !view) return;
+  const input = $('#chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  send({ type: 'chat', text });
+});
+$('#chat-messages').addEventListener('scroll', updateChatScrollCue, { passive: true });
+window.addEventListener('resize', () => { if (view && !offline) { renderChat(); updateChatScrollCue(); } });
 $('#btn-copy').onclick = async () => {
   const text = inviteLink();
   try { await navigator.clipboard.writeText(text); banner('Link copiado! Código: ' + view.code, 2500); }
@@ -912,6 +1198,6 @@ $('#btn-share').onclick = async () => {
 
 if (session) send({ type: 'rejoin', code: session.code, token: session.token });
 else if (autoJoin) {
-  send({ type: 'join', code: autoJoin });
+  send({ type: 'join', code: autoJoin, name: getNickname() });
   autoJoin = null;
 }

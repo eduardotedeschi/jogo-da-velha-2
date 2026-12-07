@@ -49,10 +49,16 @@ function createAppServer({ graceMs = 60000, heartbeatMs = 15000, maxMsgPerSec = 
       if (!msg || typeof msg !== 'object') return conn.send({ type: 'error', code: 'bad_message', message: 'Mensagem inválida.' });
       try {
         switch (msg.type) {
-          case 'create': return rooms.create(conn);
-          case 'join': return rooms.join(conn, msg.code);
+          case 'create': return rooms.create(conn, msg.name);
+          case 'join': return rooms.join(conn, msg.code, msg.name);
           case 'rejoin': return rooms.rejoin(conn, msg.code, msg.token);
           case 'move': return rooms.move(conn, msg.b, msg.c);
+          case 'resign': return rooms.resign(conn);
+          case 'offer_draw': return rooms.offerDraw(conn);
+          case 'accept_draw': return rooms.acceptDraw(conn);
+          case 'decline_draw': return rooms.declineDraw(conn);
+          case 'react': return rooms.react(conn, msg.emoji);
+          case 'chat': return rooms.chat(conn, msg.text);
           case 'rematch': return rooms.rematch(conn);
           case 'leave': return rooms.leave(conn);
           default: return conn.send({ type: 'error', code: 'unknown_type', message: 'Comando desconhecido.' });
