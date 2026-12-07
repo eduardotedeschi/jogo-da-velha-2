@@ -58,6 +58,7 @@ function createAppServer({ graceMs = 60000, heartbeatMs = 15000, maxMsgPerSec = 
           case 'accept_draw': return rooms.acceptDraw(conn);
           case 'decline_draw': return rooms.declineDraw(conn);
           case 'react': return rooms.react(conn, msg.emoji);
+          case 'chat': return rooms.chat(conn, msg.text);
           case 'rematch': return rooms.rematch(conn);
           case 'leave': return rooms.leave(conn);
           default: return conn.send({ type: 'error', code: 'unknown_type', message: 'Comando desconhecido.' });

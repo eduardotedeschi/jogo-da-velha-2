@@ -108,6 +108,7 @@ function serializeRoom(room) {
     lastSeen: value.lastSeen || 0,
     name: value.name || null,
     lastReactionAt: value.lastReactionAt || 0,
+    lastChatAt: value.lastChatAt || 0,
   });
   return {
     code: room.code,
@@ -118,8 +119,12 @@ function serializeRoom(room) {
     starter: room.starter,
     rematch: room.rematch,
     drawOffer: room.drawOffer || null,
+    drawDeclined: room.drawDeclined || null,
+    drawDeclinedSeq: room.drawDeclinedSeq || 0,
     reaction: room.reaction || null,
     reactionSeq: room.reactionSeq || 0,
+    chat: Array.isArray(room.chat) ? room.chat : [],
+    chatSeq: room.chatSeq || 0,
   };
 }
 
@@ -135,8 +140,12 @@ function restoreRoom(saved, now, presenceMs, nowFn) {
     starter: saved.starter,
     rematch: saved.rematch,
     drawOffer: saved.drawOffer || null,
+    drawDeclined: saved.drawDeclined || null,
+    drawDeclinedSeq: saved.drawDeclinedSeq || 0,
     reaction: saved.reaction || null,
     reactionSeq: saved.reactionSeq || 0,
+    chat: Array.isArray(saved.chat) ? saved.chat : [],
+    chatSeq: saved.chatSeq || 0,
   };
 
   for (const symbol of ['X', 'O']) {
@@ -147,6 +156,7 @@ function restoreRoom(saved, now, presenceMs, nowFn) {
       lastSeen: savedSeat.lastSeen,
       name: savedSeat.name || null,
       lastReactionAt: savedSeat.lastReactionAt || 0,
+      lastChatAt: savedSeat.lastChatAt || 0,
       conn: null,
       timer: null,
     };
@@ -175,7 +185,7 @@ function createGameApi({ store, presenceMs = 10000, graceMs = 60000, now = Date.
     const action = method === 'GET' ? 'state' : body.type;
     const code = String(method === 'GET' ? url.searchParams.get('code') || '' : body.code || '').trim().toUpperCase();
     const token = method === 'GET' ? url.searchParams.get('token') : body.token;
-    if (!['create', 'join', 'rejoin', 'move', 'rematch', 'leave', 'state', 'resign', 'offer_draw', 'accept_draw', 'decline_draw', 'react'].includes(action)) {
+    if (!['create', 'join', 'rejoin', 'move', 'rematch', 'leave', 'state', 'resign', 'offer_draw', 'accept_draw', 'decline_draw', 'react', 'chat'].includes(action)) {
       return { status: 400, messages: [errorMessage('unknown_type', 'Comando desconhecido.')] };
     }
 
@@ -273,6 +283,8 @@ function createGameApi({ store, presenceMs = 10000, graceMs = 60000, now = Date.
             manager.declineDraw(conn);
           } else if (action === 'react') {
             manager.react(conn, body.emoji);
+          } else if (action === 'chat') {
+            manager.chat(conn, body.text);
           } else if (action === 'leave') {
             manager.leave(conn);
           }

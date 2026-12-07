@@ -10,6 +10,8 @@ const { createGame, applyMove } = require('./game');
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I
 const REACTIONS = ['👏', '😱', '🤔', '🔥', '😅', 'GG'];
 const MAX_NAME_LENGTH = 16;
+const MAX_CHAT_LENGTH = 200;
+const MAX_CHAT_MESSAGES = 40;
 const other = (s) => (s === 'X' ? 'O' : 'X');
 
 /** Valida e higieniza um apelido: mantém apenas letras, números, espaço e _-. (até 16 chars). */
@@ -25,12 +27,25 @@ function sanitizeName(raw) {
   return cleaned || null;
 }
 
+/** Valida e higieniza mensagem de chat: remove caracteres de controle e limita tamanho. */
+function sanitizeChat(raw) {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .replace(/[\x00-\x1F\x7F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_CHAT_LENGTH)
+    .trim();
+  return cleaned || null;
+}
+
 class RoomManager {
   /** graceMs: tempo que a sala espera um jogador desconectado voltar. */
-  constructor({ graceMs = 60000, maxRooms = 1000, reactionCooldownMs = 1500, now = Date.now } = {}) {
+  constructor({ graceMs = 60000, maxRooms = 1000, reactionCooldownMs = 1500, chatCooldownMs = 800, now = Date.now } = {}) {
     this.graceMs = graceMs;
     this.maxRooms = maxRooms;
     this.reactionCooldownMs = reactionCooldownMs;
+    this.chatCooldownMs = chatCooldownMs;
     this.now = now;
     this.rooms = new Map();
   }
@@ -83,7 +98,9 @@ class RoomManager {
         you: room.drawOffer === symbol,
         opponent: room.drawOffer === oppSymbol,
       },
+      drawDeclined: room.drawDeclined || null,
       reaction: room.reaction,
+      chat: room.chat || [],
       opponentPresent: !!opp,
       opponentConnected: !!(opp && opp.conn),
       rematch: { you: room.rematch[symbol], opponent: room.rematch[oppSymbol] },
@@ -123,7 +140,7 @@ class RoomManager {
     const room = {
       code: this._newCode(),
       seats: {
-        X: { token: crypto.randomBytes(16).toString('hex'), name: sanitizeName(name), lastReactionAt: 0, conn: null, timer: null },
+        X: { token: crypto.randomBytes(16).toString('hex'), name: sanitizeName(name), lastReactionAt: 0, lastChatAt: 0, conn: null, timer: null },
         O: null,
       },
       game: createGame('X'),
@@ -132,8 +149,12 @@ class RoomManager {
       starter: 'X',
       rematch: { X: false, O: false },
       drawOffer: null,
+      drawDeclined: null,
+      drawDeclinedSeq: 0,
       reaction: null,
       reactionSeq: 0,
+      chat: [],
+      chatSeq: 0,
     };
     this.rooms.set(room.code, room);
     this._attach(conn, room, 'X');
@@ -150,6 +171,7 @@ class RoomManager {
       token: crypto.randomBytes(16).toString('hex'),
       name: sanitizeName(name),
       lastReactionAt: 0,
+      lastChatAt: 0,
       conn: null,
       timer: null,
     };
@@ -253,6 +275,30 @@ class RoomManager {
     const { room, symbol } = s;
     if (room.drawOffer !== other(symbol)) return this._err(conn, 'no_draw_offer', 'Não há proposta de empate pendente.');
     room.drawOffer = null;
+    room.drawDeclinedSeq = (room.drawDeclinedSeq || 0) + 1;
+    room.drawDeclined = { id: room.drawDeclinedSeq, by: symbol, at: this.now() };
+    this._broadcast(room);
+  }
+
+  /** Envia mensagem de texto no chat da sala (com sanitização e limite de frequência). */
+  chat(conn, rawText) {
+    const s = conn.session;
+    if (!s) return this._err(conn, 'no_room', 'Você não está em uma sala.');
+    const { room, symbol } = s;
+    const text = sanitizeChat(rawText);
+    if (!text) return this._err(conn, 'empty_chat', 'Digite uma mensagem antes de enviar.');
+    const seat = room.seats[symbol];
+    const ts = this.now();
+    if (ts - (seat.lastChatAt || 0) < this.chatCooldownMs) {
+      return this._err(conn, 'chat_rate_limit', 'Aguarde um instante antes de enviar outra mensagem.');
+    }
+    seat.lastChatAt = ts;
+    room.chatSeq = (room.chatSeq || 0) + 1;
+    if (!Array.isArray(room.chat)) room.chat = [];
+    room.chat.push({ id: room.chatSeq, from: symbol, text, at: ts });
+    if (room.chat.length > MAX_CHAT_MESSAGES) {
+      room.chat = room.chat.slice(-MAX_CHAT_MESSAGES);
+    }
     this._broadcast(room);
   }
 
@@ -325,4 +371,4 @@ class RoomManager {
   }
 }
 
-module.exports = { RoomManager, sanitizeName, REACTIONS };
+module.exports = { RoomManager, sanitizeName, sanitizeChat, REACTIONS };

@@ -178,9 +178,12 @@ test('API valida apelidos, desistência, streak, reações com rate limit e prop
   const selfAccept = await post({ type: 'accept_draw', code: x.code, token: x.token });
   assert.strictEqual(message(selfAccept, 'error').code, 'no_draw_offer');
 
-  // Adversário recusa
+  // Adversário recusa -> registra drawDeclined para avisar quem propôs
   const declined = await post({ type: 'decline_draw', code: x.code, token: o.token });
-  assert.strictEqual(message(declined, 'state').drawOffer.by, null);
+  const stDeclined = message(declined, 'state');
+  assert.strictEqual(stDeclined.drawOffer.by, null);
+  assert.strictEqual(stDeclined.drawDeclined.id, 1);
+  assert.strictEqual(stDeclined.drawDeclined.by, 'O');
 
   // Adversário propõe e X aceita -> empate por acordo e streak zerado
   await post({ type: 'offer_draw', code: x.code, token: o.token });
@@ -219,4 +222,30 @@ test('polling recente usa caminho somente leitura sem lock nem escrita no armaze
   assert.strictEqual(st2.phase, 'playing');
   assert.strictEqual(locks, 1);
   assert.strictEqual(writes, 1);
+});
+
+test('chat valida mensagem vazia, aplica rate limit e compartilha mensagens na sala', async () => {
+  let timestamp = 20000;
+  const { post, state } = setup({ now: () => timestamp });
+  const x = message(await post({ type: 'create', name: 'Ana' }), 'joined');
+  const o = message(await post({ type: 'join', code: x.code, name: 'Bia' }), 'joined');
+
+  const empty = await post({ type: 'chat', code: x.code, token: x.token, text: '   ' });
+  assert.strictEqual(message(empty, 'error').code, 'empty_chat');
+
+  const sent1 = await post({ type: 'chat', code: x.code, token: x.token, text: 'Boa sorte!\nVamos lá' });
+  const st1 = message(sent1, 'state');
+  assert.strictEqual(st1.chat.length, 1);
+  assert.strictEqual(st1.chat[0].from, 'X');
+  assert.strictEqual(st1.chat[0].text, 'Boa sorte! Vamos lá');
+
+  const tooFast = await post({ type: 'chat', code: x.code, token: x.token, text: 'spam' });
+  assert.strictEqual(message(tooFast, 'error').code, 'chat_rate_limit');
+
+  timestamp += 1000;
+  await post({ type: 'chat', code: x.code, token: o.token, text: 'Valeu!' });
+  const stForX = message(await state(x.code, x.token), 'state');
+  assert.strictEqual(stForX.chat.length, 2);
+  assert.strictEqual(stForX.chat[1].from, 'O');
+  assert.strictEqual(stForX.chat[1].text, 'Valeu!');
 });

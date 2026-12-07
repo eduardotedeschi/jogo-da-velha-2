@@ -57,7 +57,9 @@
 
   <!-- Tela da partida -->
   <section id="game" hidden>
-    <div class="topbar">
+    <div class="game-layout">
+      <div class="game-main">
+        <div class="topbar">
       <span id="room-label">Sala <strong id="room-code"></strong></span>
       <button id="btn-leave" class="ghost">Sair</button>
     </div>
@@ -113,6 +115,23 @@
         <button id="btn-resign" type="button" class="ghost danger">Desistir</button>
       </div>
     </div>
+      </div>
+
+      <aside id="chat-panel" class="chat-panel" aria-label="Chat da sala" hidden>
+        <div class="chat-header">
+          <strong>Chat</strong>
+          <button id="btn-chat-close" class="ghost icon-btn chat-close" type="button" aria-label="Fechar chat">✕</button>
+        </div>
+        <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" class="chat-input" maxlength="200" autocomplete="off" placeholder="Mensagem…" aria-label="Mensagem do chat">
+          <button type="submit" class="primary">Enviar</button>
+        </form>
+      </aside>
+    </div>
+    <button id="chat-fab" class="chat-fab" type="button" aria-label="Abrir chat" hidden>
+      💬<span id="chat-badge" class="chat-badge" hidden></span>
+    </button>
   </section>
 
   <details class="rules">

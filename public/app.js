@@ -33,7 +33,12 @@ let hoveredCell = null;
 let lastQrCode = null;
 let lastFxKey = '';
 let lastReactionId = 0;
+let lastDrawDeclinedId = 0;
 let reactionToastTimer = null;
+let reactionFadeTimer = null;
+let chatOpen = false;
+let lastSeenChatId = 0;
+let lastRenderedChatKey = '';
 let resignConfirmTimer = null;
 let resignConfirming = false;
 let resultDelayActive = false;
@@ -293,12 +298,89 @@ function resetResignConfirm() {
   }
 }
 
+function hideReactionToastImmediate() {
+  clearTimeout(reactionToastTimer);
+  clearTimeout(reactionFadeTimer);
+  const el = $('#reaction-toast');
+  if (el) {
+    el.classList.remove('fading-out');
+    el.hidden = true;
+  }
+}
+
 function showReactionToast(text) {
   clearTimeout(reactionToastTimer);
+  clearTimeout(reactionFadeTimer);
   const el = $('#reaction-toast');
+  el.classList.remove('fading-out');
+  el.hidden = true;
+  void el.offsetWidth;
   el.textContent = text;
   el.hidden = false;
-  reactionToastTimer = setTimeout(() => { el.hidden = true; }, 2400);
+  reactionToastTimer = setTimeout(() => {
+    if (reducedMotion()) {
+      el.hidden = true;
+      return;
+    }
+    el.classList.add('fading-out');
+    reactionFadeTimer = setTimeout(() => {
+      el.hidden = true;
+      el.classList.remove('fading-out');
+    }, 380);
+  }, 2200);
+}
+
+const isDesktopChat = () => !!(window.matchMedia && window.matchMedia('(min-width: 900px)').matches);
+
+function renderChat() {
+  const showChat = !offline && !!view;
+  $('main').classList.toggle('has-chat', showChat);
+  $('.game-layout').classList.toggle('with-chat', showChat);
+  const panel = $('#chat-panel');
+  const fab = $('#chat-fab');
+  panel.hidden = !showChat;
+  fab.hidden = !showChat;
+  if (!showChat) {
+    $('#chat-badge').hidden = true;
+    panel.classList.remove('open');
+    return;
+  }
+
+  const msgs = Array.isArray(view.chat) ? view.chat : [];
+  const latestId = msgs.length ? msgs[msgs.length - 1].id : 0;
+  if (isDesktopChat() || chatOpen) {
+    lastSeenChatId = Math.max(lastSeenChatId, latestId);
+  }
+  const hasUnread = !isDesktopChat() && !chatOpen && msgs.some((m) => m.id > lastSeenChatId && m.from !== view.you);
+  $('#chat-badge').hidden = !hasUnread;
+  panel.classList.toggle('open', chatOpen);
+
+  const chatKey = `${latestId}:${msgs.length}:${playerLabel('X')}:${playerLabel('O')}`;
+  if (chatKey === lastRenderedChatKey) return;
+  lastRenderedChatKey = chatKey;
+
+  const box = $('#chat-messages');
+  if (msgs.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'chat-empty';
+    empty.textContent = 'Nenhuma mensagem ainda.';
+    box.replaceChildren(empty);
+    return;
+  }
+
+  const nodes = msgs.map((m) => {
+    const item = document.createElement('div');
+    item.className = 'chat-msg' + (m.from === view.you ? ' mine' : '');
+    const sender = document.createElement('span');
+    sender.className = 'chat-sender ' + m.from;
+    sender.textContent = playerLabel(m.from);
+    const body = document.createElement('span');
+    body.textContent = m.text;
+    item.append(sender, body);
+    return item;
+  });
+  box.replaceChildren(...nodes);
+  box.scrollTop = box.scrollHeight;
 }
 
 function syncOfflineView() {
@@ -329,8 +411,10 @@ function startOffline(mode) {
   clearVictorySequence();
   resetResignConfirm();
   prevCells = null; prevBoardWinners = null; prevPhase = null;
-  peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = ''; lastReactionId = 0;
-  $('#reaction-toast').hidden = true;
+  peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = '';
+  lastReactionId = 0; lastDrawDeclinedId = 0;
+  chatOpen = false; lastSeenChatId = 0; lastRenderedChatKey = '';
+  hideReactionToastImmediate();
   offline = {
     mode,
     game: window.JV2Game.createGame('X'),
@@ -409,7 +493,11 @@ function handle(m) {
     lastQrCode = null;
     lastFxKey = '';
     lastReactionId = 0;
-    $('#reaction-toast').hidden = true;
+    lastDrawDeclinedId = 0;
+    chatOpen = false;
+    lastSeenChatId = 0;
+    lastRenderedChatKey = '';
+    hideReactionToastImmediate();
     clearStampAnimations();
     clearVictorySequence();
     resetResignConfirm();
@@ -431,9 +519,11 @@ function toLobby(message) {
   clearTimeout(pollTimer); pollTimer = null;
   saveSession(null); view = null; offline = null;
   prevCells = null; prevBoardWinners = null; prevPhase = null;
-  peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = ''; lastReactionId = 0;
-  clearTimeout(reactionToastTimer);
-  $('#reaction-toast').hidden = true;
+  peekBoard = false; hoveredCell = null; lastQrCode = null; lastFxKey = '';
+  lastReactionId = 0; lastDrawDeclinedId = 0;
+  chatOpen = false; lastSeenChatId = 0; lastRenderedChatKey = '';
+  hideReactionToastImmediate();
+  renderChat();
   clearBotTimer();
   clearPreview();
   clearStampAnimations();
@@ -851,12 +941,22 @@ function render() {
       : playing ? (myTurn ? `Sua vez! Você joga com ${piece(you)}.` : `Vez de ${playerLabel(opp)} (${piece(opp)}).`) : 'Fim da partida';
   }
 
-  // Proposta de empate pendente do adversário
+  // Proposta de empate pendente do adversário e alerta de recusa
   const offerBox = $('#draw-offer');
   const hasOppOffer = !offline && playing && view.drawOffer && view.drawOffer.opponent;
   offerBox.hidden = !hasOppOffer;
   if (hasOppOffer) {
     $('#draw-offer-text').textContent = `${playerLabel(opp)} propôs empate.`;
+  }
+  if (!offline && view.drawDeclined && view.drawDeclined.id) {
+    if (prevCells === null) {
+      lastDrawDeclinedId = view.drawDeclined.id;
+    } else if (view.drawDeclined.id > lastDrawDeclinedId) {
+      lastDrawDeclinedId = view.drawDeclined.id;
+      if (view.drawDeclined.by !== you) {
+        banner(`${playerLabel(opp)} recusou a proposta de empate.`, 3500);
+      }
+    }
   }
 
   // Reações rápidas recebidas pelo polling
@@ -869,6 +969,11 @@ function render() {
       showReactionToast(`${playerLabel(view.reaction.from)}: ${view.reaction.emoji}`);
     }
   }
+
+  if (!offline && prevCells === null && Array.isArray(view.chat) && view.chat.length) {
+    lastSeenChatId = view.chat[view.chat.length - 1].id;
+  }
+  renderChat();
 
   // Controles de partida online (reações, propor empate, desistir)
   const controls = $('#match-controls');
@@ -1042,6 +1147,29 @@ $('#reactions').addEventListener('click', (e) => {
   const btn = e.target.closest('.react-btn');
   if (btn && !offline) send({ type: 'react', emoji: btn.dataset.emoji });
 });
+$('#chat-fab').onclick = () => {
+  chatOpen = !chatOpen;
+  renderChat();
+  if (chatOpen) {
+    const box = $('#chat-messages');
+    box.scrollTop = box.scrollHeight;
+    $('#chat-input').focus();
+  }
+};
+$('#btn-chat-close').onclick = () => {
+  chatOpen = false;
+  renderChat();
+};
+$('#chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (offline || !view) return;
+  const input = $('#chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  send({ type: 'chat', text });
+});
+window.addEventListener('resize', () => { if (view && !offline) renderChat(); });
 $('#btn-copy').onclick = async () => {
   const text = inviteLink();
   try { await navigator.clipboard.writeText(text); banner('Link copiado! Código: ' + view.code, 2500); }
