@@ -118,3 +118,105 @@ test('adaptador Redis usa os comandos REST esperados para sala e bloqueio', asyn
     global.fetch = previousFetch;
   }
 });
+
+test('API valida apelidos, desistência, streak, reações com rate limit e proposta de empate', async () => {
+  let timestamp = 10000;
+  const { post, state } = setup({ now: () => timestamp });
+
+  // 17. Apelidos sanitizados (remove tags HTML, mantém acentos, limita a 16 chars)
+  const created = await post({ type: 'create', name: '  <b>Nê</b>   Silva Muito Longo  ' });
+  const x = message(created, 'joined');
+  const joined = await post({ type: 'join', code: x.code, name: '<script>Duozis</script>' });
+  const o = message(joined, 'joined');
+  const st0 = message(joined, 'state');
+  assert.strictEqual(st0.names.X, 'bNêb Silva Muito');
+  assert.strictEqual(st0.names.O, 'scriptDuozisscri');
+
+  // 20. Reações rápidas com rate limit
+  const r1 = await post({ type: 'react', code: x.code, token: x.token, emoji: '🔥' });
+  const stR1 = message(r1, 'state');
+  assert.strictEqual(stR1.reaction.id, 1);
+  assert.strictEqual(stR1.reaction.from, 'X');
+  assert.strictEqual(stR1.reaction.emoji, '🔥');
+  assert.strictEqual(stR1.reaction.at, 10000);
+
+  const rTooFast = await post({ type: 'react', code: x.code, token: x.token, emoji: '👏' });
+  assert.strictEqual(message(rTooFast, 'error').code, 'reaction_rate_limit');
+
+  const rInvalid = await post({ type: 'react', code: x.code, token: o.token, emoji: '💀' });
+  assert.strictEqual(message(rInvalid, 'error').code, 'invalid_reaction');
+
+  timestamp += 2000;
+  const r2 = await post({ type: 'react', code: x.code, token: x.token, emoji: 'GG' });
+  assert.strictEqual(message(r2, 'state').reaction.id, 2);
+  assert.strictEqual(message(r2, 'state').reaction.emoji, 'GG');
+
+  // 18 & 19. Desistência encerra partida, dá vitória ao adversário e incrementa streak
+  const resigned1 = await post({ type: 'resign', code: x.code, token: x.token });
+  const stRes1 = message(resigned1, 'state');
+  assert.strictEqual(stRes1.phase, 'won');
+  assert.strictEqual(stRes1.game.winner, 'O');
+  assert.strictEqual(stRes1.game.endReason, 'resign');
+  assert.deepStrictEqual(stRes1.scores, { X: 0, O: 1, D: 0 });
+  assert.deepStrictEqual(stRes1.streak, { player: 'O', count: 1 });
+
+  // Revanche + segunda desistência de X -> streak de O sobe para 2
+  await post({ type: 'rematch', code: x.code, token: x.token });
+  await post({ type: 'rematch', code: x.code, token: o.token });
+  const resigned2 = await post({ type: 'resign', code: x.code, token: x.token });
+  assert.deepStrictEqual(message(resigned2, 'state').streak, { player: 'O', count: 2 });
+
+  // 21. Nova partida -> propor empate, recusar, propor novamente e aceitar (zera streak)
+  await post({ type: 'rematch', code: x.code, token: x.token });
+  await post({ type: 'rematch', code: x.code, token: o.token });
+
+  const offered = await post({ type: 'offer_draw', code: x.code, token: x.token });
+  assert.strictEqual(message(offered, 'state').drawOffer.you, true);
+  assert.strictEqual(message(await state(x.code, o.token), 'state').drawOffer.opponent, true);
+
+  // Quem propôs não pode aceitar a própria proposta
+  const selfAccept = await post({ type: 'accept_draw', code: x.code, token: x.token });
+  assert.strictEqual(message(selfAccept, 'error').code, 'no_draw_offer');
+
+  // Adversário recusa
+  const declined = await post({ type: 'decline_draw', code: x.code, token: o.token });
+  assert.strictEqual(message(declined, 'state').drawOffer.by, null);
+
+  // Adversário propõe e X aceita -> empate por acordo e streak zerado
+  await post({ type: 'offer_draw', code: x.code, token: o.token });
+  const accepted = await post({ type: 'accept_draw', code: x.code, token: x.token });
+  const stDraw = message(accepted, 'state');
+  assert.strictEqual(stDraw.phase, 'draw');
+  assert.strictEqual(stDraw.game.endReason, 'agreed_draw');
+  assert.deepStrictEqual(stDraw.scores, { X: 0, O: 2, D: 1 });
+  assert.deepStrictEqual(stDraw.streak, { player: null, count: 0 });
+});
+
+test('polling recente usa caminho somente leitura sem lock nem escrita no armazenamento', async () => {
+  let timestamp = 1000;
+  let locks = 0, writes = 0, reads = 0;
+  const base = new MemoryRoomStore();
+  const instrumentedStore = {
+    async get(key) { reads++; return base.get(key); },
+    async set(key, value) { writes++; return base.set(key, value); },
+    async delete(key) { return base.delete(key); },
+    async withLock(cb, key) { locks++; return base.withLock(cb, key); },
+  };
+  const { post, state } = setup({ store: instrumentedStore, now: () => timestamp, presenceMs: 10000 });
+  const x = message(await post({ type: 'create' }), 'joined');
+  await post({ type: 'join', code: x.code });
+
+  locks = 0; writes = 0; reads = 0;
+  timestamp += 1200; // dentro da janela de 4500ms -> somente 1 leitura
+  const st1 = message(await state(x.code, x.token), 'state');
+  assert.strictEqual(st1.phase, 'playing');
+  assert.strictEqual(reads, 1);
+  assert.strictEqual(locks, 0);
+  assert.strictEqual(writes, 0);
+
+  timestamp += 4000; // 5200ms desde o último toque -> atualiza lastSeen com lock
+  const st2 = message(await state(x.code, x.token), 'state');
+  assert.strictEqual(st2.phase, 'playing');
+  assert.strictEqual(locks, 1);
+  assert.strictEqual(writes, 1);
+});

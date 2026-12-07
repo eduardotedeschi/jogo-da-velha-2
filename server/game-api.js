@@ -103,33 +103,53 @@ function roomKey(code) {
 }
 
 function serializeRoom(room) {
-  const seat = (value) => value && ({ token: value.token, lastSeen: value.lastSeen || 0 });
+  const seat = (value) => value && ({
+    token: value.token,
+    lastSeen: value.lastSeen || 0,
+    name: value.name || null,
+    lastReactionAt: value.lastReactionAt || 0,
+  });
   return {
     code: room.code,
     seats: { X: seat(room.seats.X), O: seat(room.seats.O) },
     game: room.game,
     scores: room.scores,
+    streak: room.streak || { player: null, count: 0 },
     starter: room.starter,
     rematch: room.rematch,
+    drawOffer: room.drawOffer || null,
+    reaction: room.reaction || null,
+    reactionSeq: room.reactionSeq || 0,
   };
 }
 
-function restoreRoom(saved, now, presenceMs) {
-  const manager = new RoomManager();
+function restoreRoom(saved, now, presenceMs, nowFn) {
+  const manager = new RoomManager({ now: nowFn });
   const conn = { session: null, messages: [], send(message) { this.messages.push(message); } };
   const room = {
     code: saved.code,
     seats: { X: null, O: null },
     game: saved.game,
     scores: saved.scores,
+    streak: saved.streak || { player: null, count: 0 },
     starter: saved.starter,
     rematch: saved.rematch,
+    drawOffer: saved.drawOffer || null,
+    reaction: saved.reaction || null,
+    reactionSeq: saved.reactionSeq || 0,
   };
 
   for (const symbol of ['X', 'O']) {
     const savedSeat = saved.seats[symbol];
     if (!savedSeat) continue;
-    const seat = { token: savedSeat.token, lastSeen: savedSeat.lastSeen, conn: null, timer: null };
+    const seat = {
+      token: savedSeat.token,
+      lastSeen: savedSeat.lastSeen,
+      name: savedSeat.name || null,
+      lastReactionAt: savedSeat.lastReactionAt || 0,
+      conn: null,
+      timer: null,
+    };
     if (now - seat.lastSeen <= presenceMs) seat.conn = { send() {} };
     room.seats[symbol] = seat;
   }
@@ -141,8 +161,9 @@ function errorMessage(code, message) {
   return { type: 'error', code, message };
 }
 
-function createGameApi({ store, presenceMs = 5000, graceMs = 60000, now = Date.now } = {}) {
+function createGameApi({ store, presenceMs = 10000, graceMs = 60000, now = Date.now } = {}) {
   if (!store) throw new Error('É necessário configurar um armazenamento de salas.');
+  const touchIntervalMs = Math.floor(presenceMs * 0.45);
 
   async function handle(method, url, body = {}) {
     if (method !== 'GET' && method !== 'POST') {
@@ -154,8 +175,28 @@ function createGameApi({ store, presenceMs = 5000, graceMs = 60000, now = Date.n
     const action = method === 'GET' ? 'state' : body.type;
     const code = String(method === 'GET' ? url.searchParams.get('code') || '' : body.code || '').trim().toUpperCase();
     const token = method === 'GET' ? url.searchParams.get('token') : body.token;
-    if (!['create', 'join', 'rejoin', 'move', 'rematch', 'leave', 'state'].includes(action)) {
+    if (!['create', 'join', 'rejoin', 'move', 'rematch', 'leave', 'state', 'resign', 'offer_draw', 'accept_draw', 'decline_draw', 'react'].includes(action)) {
       return { status: 400, messages: [errorMessage('unknown_type', 'Comando desconhecido.')] };
+    }
+
+    // Caminho rápido somente leitura para polling: evita lock e escrita no Redis
+    // quando o lastSeen do jogador ainda está recente e a sala não expirou.
+    if (action === 'state') {
+      const timestamp = now();
+      const saved = code && await store.get(roomKey(code));
+      if (!saved) {
+        return { status: 200, messages: [errorMessage('room_not_found', 'Sala não encontrada. Confira o código.')] };
+      }
+      const symbol = ['X', 'O'].find((s) => saved.seats[s] && saved.seats[s].token === token);
+      if (!symbol) {
+        return { status: 200, messages: [errorMessage('room_not_found', 'Sala encerrada ou inexistente.')] };
+      }
+      const staleSeat = ['X', 'O'].some((s) => saved.seats[s] && timestamp - saved.seats[s].lastSeen > graceMs);
+      const needsTouch = timestamp - (saved.seats[symbol].lastSeen || 0) >= touchIntervalMs;
+      if (!staleSeat && !needsTouch) {
+        const { manager, room } = restoreRoom(saved, timestamp, presenceMs, now);
+        return { status: 200, messages: [manager._view(room, symbol)] };
+      }
     }
 
     const lockKey = action === 'create' ? LOCK_KEY : roomLockKey(code);
@@ -169,8 +210,8 @@ function createGameApi({ store, presenceMs = 5000, graceMs = 60000, now = Date.n
         for (let attempt = 0; attempt < 10; attempt++) {
           conn.session = null;
           conn.messages.length = 0;
-          manager = new RoomManager();
-          manager.create(conn);
+          manager = new RoomManager({ now });
+          manager.create(conn, body.name);
           room = [...manager.rooms.values()][0];
           if (!await store.get(roomKey(room.code))) break;
           room = null;
@@ -203,9 +244,9 @@ function createGameApi({ store, presenceMs = 5000, graceMs = 60000, now = Date.n
         };
       }
 
-      ({ manager, room } = restoreRoom(saved, timestamp, presenceMs));
+      ({ manager, room } = restoreRoom(saved, timestamp, presenceMs, now));
       if (action === 'join') {
-        manager.join(conn, code);
+        manager.join(conn, code, body.name);
         if (conn.session) conn.session.room.seats[conn.session.symbol].lastSeen = timestamp;
       } else {
         const seat = room.seats[symbol];
@@ -222,6 +263,16 @@ function createGameApi({ store, presenceMs = 5000, graceMs = 60000, now = Date.n
             manager.move(conn, body.b, body.c);
           } else if (action === 'rematch') {
             manager.rematch(conn);
+          } else if (action === 'resign') {
+            manager.resign(conn);
+          } else if (action === 'offer_draw') {
+            manager.offerDraw(conn);
+          } else if (action === 'accept_draw') {
+            manager.acceptDraw(conn);
+          } else if (action === 'decline_draw') {
+            manager.declineDraw(conn);
+          } else if (action === 'react') {
+            manager.react(conn, body.emoji);
           } else if (action === 'leave') {
             manager.leave(conn);
           }

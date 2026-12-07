@@ -79,6 +79,7 @@ button.ghost { padding: 6px 12px; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--hint-line); outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: default; }
 input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); text-transform: uppercase; letter-spacing: .15em; width: 8em; }
+input.nickname { text-transform: none; letter-spacing: normal; width: 100%; }
 #lobby { display: grid; gap: 12px; max-width: 360px; }
 .or { color: var(--muted); font-size: .9rem; }
 .join { display: flex; gap: 8px; }
@@ -101,6 +102,17 @@ input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border
 #score .turn { outline: 3px solid currentColor; }
 #score b { font-size: 1.4rem; display: block; }
 .X { color: var(--x); } .O { color: var(--o); }
+.streak {
+  text-align: center; font-size: .88rem; font-weight: 600; color: var(--muted);
+  margin: -2px 0 6px;
+}
+.draw-offer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--warn); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px; margin: 8px 0; font-weight: 600;
+}
+.draw-offer-actions { display: flex; gap: 8px; }
+.draw-offer-actions button { padding: 6px 12px; }
 #status { text-align: center; font-weight: 600; font-size: 1.1rem; margin: 8px 0; min-height: 1.6em; }
 .board-wrap { position: relative; }
 #board { container-type: inline-size; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 8px; aspect-ratio: 1; width: 100%; }
@@ -195,6 +207,24 @@ input { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   padding: 8px 12px; margin-top: 10px; font-weight: 600;
 }
+.reaction-toast {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  z-index: 3; pointer-events: none;
+  background: var(--panel); color: var(--ink); border: 2px solid var(--line);
+  border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 1rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .2);
+  white-space: nowrap; max-width: 90%; overflow: hidden; text-overflow: ellipsis;
+  animation: result-fade-in 200ms ease both;
+}
+.match-controls {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; margin-top: 10px;
+}
+.reactions { display: flex; flex-wrap: wrap; gap: 6px; }
+.react-btn { padding: 5px 9px; font-size: .95rem; line-height: 1.2; }
+.match-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+button.danger { color: var(--o); border-color: var(--o); }
+button.danger.confirming { background: var(--o); color: var(--bg); font-weight: 600; }
 .rules { margin-top: 20px; color: var(--muted); }
 .rules a { color: inherit; }
 .credit {
