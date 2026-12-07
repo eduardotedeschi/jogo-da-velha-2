@@ -354,6 +354,7 @@ function renderChat() {
   const hasUnread = !isDesktopChat() && !chatOpen && msgs.some((m) => m.id > lastSeenChatId && m.from !== view.you);
   $('#chat-badge').hidden = !hasUnread;
   panel.classList.toggle('open', chatOpen);
+  fab.classList.toggle('chat-open', chatOpen);
 
   const chatKey = `${latestId}:${msgs.length}:${playerLabel('X')}:${playerLabel('O')}`;
   if (chatKey === lastRenderedChatKey) return;
@@ -381,6 +382,13 @@ function renderChat() {
   });
   box.replaceChildren(...nodes);
   box.scrollTop = box.scrollHeight;
+  updateChatScrollCue();
+}
+
+function updateChatScrollCue() {
+  const box = $('#chat-messages');
+  if (!box) return;
+  box.classList.toggle('has-more-top', box.scrollTop > 8);
 }
 
 function syncOfflineView() {
@@ -1169,7 +1177,8 @@ $('#chat-form').addEventListener('submit', (e) => {
   input.value = '';
   send({ type: 'chat', text });
 });
-window.addEventListener('resize', () => { if (view && !offline) renderChat(); });
+$('#chat-messages').addEventListener('scroll', updateChatScrollCue, { passive: true });
+window.addEventListener('resize', () => { if (view && !offline) { renderChat(); updateChatScrollCue(); } });
 $('#btn-copy').onclick = async () => {
   const text = inviteLink();
   try { await navigator.clipboard.writeText(text); banner('Link copiado! Código: ' + view.code, 2500); }

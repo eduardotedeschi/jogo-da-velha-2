@@ -57,9 +57,8 @@
 
   <!-- Tela da partida -->
   <section id="game" hidden>
-    <div class="game-layout">
-      <div class="game-main">
-        <div class="topbar">
+    <div class="game-top">
+      <div class="topbar">
       <span id="room-label">Sala <strong id="room-code"></strong></span>
       <button id="btn-leave" class="ghost">Sair</button>
     </div>
@@ -83,38 +82,22 @@
         <button id="btn-decline-draw" class="ghost">Recusar</button>
       </div>
     </div>
-    <div class="board-wrap">
-      <div id="board"></div>
-      <svg id="board-fx" class="board-fx" aria-hidden="true"></svg>
-      <div id="reaction-toast" class="reaction-toast" aria-live="polite" hidden></div>
-      <div id="result" hidden>
-        <strong id="result-text"></strong>
-        <div class="result-actions">
-          <button id="btn-rematch" class="primary">Nova partida</button>
-          <button id="btn-share" class="ghost">Copiar resumo</button>
-          <button id="btn-peek" class="ghost">Ver tabuleiro</button>
-          <button id="btn-result-menu" class="ghost">Menu</button>
+    </div>
+
+    <div class="game-layout">
+      <div class="board-wrap">
+        <div id="board"></div>
+        <svg id="board-fx" class="board-fx" aria-hidden="true"></svg>
+        <div id="reaction-toast" class="reaction-toast" aria-live="polite" hidden></div>
+        <div id="result" hidden>
+          <strong id="result-text"></strong>
+          <div class="result-actions">
+            <button id="btn-rematch" class="primary">Nova partida</button>
+            <button id="btn-share" class="ghost">Copiar resumo</button>
+            <button id="btn-peek" class="ghost">Ver tabuleiro</button>
+            <button id="btn-result-menu" class="ghost">Menu</button>
+          </div>
         </div>
-      </div>
-    </div>
-    <div id="result-bar" class="result-bar" hidden>
-      <span id="result-bar-text"></span>
-      <button id="btn-show-result" class="ghost">Mostrar resultado</button>
-    </div>
-    <div id="match-controls" class="match-controls" hidden>
-      <div id="reactions" class="reactions" aria-label="Reações rápidas">
-        <button type="button" class="ghost react-btn" data-emoji="👏" aria-label="Reagir com palmas">👏</button>
-        <button type="button" class="ghost react-btn" data-emoji="😱" aria-label="Reagir com surpresa">😱</button>
-        <button type="button" class="ghost react-btn" data-emoji="🤔" aria-label="Reagir com dúvida">🤔</button>
-        <button type="button" class="ghost react-btn" data-emoji="🔥" aria-label="Reagir com fogo">🔥</button>
-        <button type="button" class="ghost react-btn" data-emoji="😅" aria-label="Reagir com alívio">😅</button>
-        <button type="button" class="ghost react-btn" data-emoji="GG" aria-label="Reagir com GG">GG</button>
-      </div>
-      <div class="match-actions">
-        <button id="btn-offer-draw" type="button" class="ghost">Propor empate</button>
-        <button id="btn-resign" type="button" class="ghost danger">Desistir</button>
-      </div>
-    </div>
       </div>
 
       <aside id="chat-panel" class="chat-panel" aria-label="Chat da sala" hidden>
@@ -128,6 +111,27 @@
           <button type="submit" class="primary">Enviar</button>
         </form>
       </aside>
+    </div>
+
+    <div class="game-bottom">
+      <div id="result-bar" class="result-bar" hidden>
+        <span id="result-bar-text"></span>
+        <button id="btn-show-result" class="ghost">Mostrar resultado</button>
+      </div>
+      <div id="match-controls" class="match-controls" hidden>
+        <div id="reactions" class="reactions" aria-label="Reações rápidas">
+          <button type="button" class="ghost react-btn" data-emoji="👏" aria-label="Reagir com palmas">👏</button>
+          <button type="button" class="ghost react-btn" data-emoji="😱" aria-label="Reagir com surpresa">😱</button>
+          <button type="button" class="ghost react-btn" data-emoji="🤔" aria-label="Reagir com dúvida">🤔</button>
+          <button type="button" class="ghost react-btn" data-emoji="🔥" aria-label="Reagir com fogo">🔥</button>
+          <button type="button" class="ghost react-btn" data-emoji="😅" aria-label="Reagir com alívio">😅</button>
+          <button type="button" class="ghost react-btn" data-emoji="GG" aria-label="Reagir com GG">GG</button>
+        </div>
+        <div class="match-actions">
+          <button id="btn-offer-draw" type="button" class="ghost">Propor empate</button>
+          <button id="btn-resign" type="button" class="ghost danger">Desistir</button>
+        </div>
+      </div>
     </div>
     <button id="chat-fab" class="chat-fab" type="button" aria-label="Abrir chat" hidden>
       💬<span id="chat-badge" class="chat-badge" hidden></span>
